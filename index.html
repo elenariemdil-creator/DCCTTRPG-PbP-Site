@@ -1,0 +1,189 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#008080">
+  <title>Dungeon Crawler Carl — Play by Post</title>
+  <link rel="stylesheet" href="https://unpkg.com/98.css">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand-mark" aria-hidden="true">DCC</div>
+    <div>
+      <h1>Dungeon Crawler Carl</h1>
+      <p>Play-by-post campaign console <span class="status-light"></span> <span id="saveStatus">Ready</span></p>
+    </div>
+    <div class="top-actions">
+      <button id="exportButton" type="button">Export campaign</button>
+      <label class="button-like" for="importFile">Import campaign</label>
+      <input id="importFile" type="file" accept="application/json,.json" hidden>
+    </div>
+  </header>
+
+  <div class="app-shell">
+    <aside class="window sidebar" aria-label="Main navigation">
+      <div class="title-bar"><div class="title-bar-text">Crawler Console</div></div>
+      <div class="window-body">
+        <p class="side-label">CAMPAIGN</p>
+        <button class="nav-button active" data-view="playView" type="button"><span>▣</span> Play by Post</button>
+        <button class="nav-button" data-view="sheetView" type="button"><span>▤</span> Character Sheet</button>
+        <button class="nav-button" data-view="rulesView" type="button"><span>▦</span> Rules Index</button>
+        <hr>
+        <p class="side-label">SESSION</p>
+        <label for="campaignName">Campaign name</label>
+        <input id="campaignName" class="full-width" value="New Crawl" maxlength="60">
+        <label for="sessionFloor">Current floor</label>
+        <select id="sessionFloor" class="full-width">
+          <option value="1">Floor 1 · Tutorial</option>
+          <option value="2">Floor 2 · Tutorial</option>
+          <option value="3" selected>Floor 3 · Over City</option>
+          <option value="4">Floor 4 · Iron Tangle</option>
+          <option value="5">Floor 5 · The Bubbles</option>
+          <option value="6">Floor 6+</option>
+        </select>
+        <label for="floorClock">Time to collapse</label>
+        <input id="floorClock" class="full-width" placeholder="e.g. 5 days, 12 hours" maxlength="40">
+        <div class="side-note">Campaign and character changes save automatically in this browser.</div>
+      </div>
+    </aside>
+
+    <main class="main-content">
+      <section id="playView" class="view active-view">
+        <div class="page-heading">
+          <div><p class="eyebrow">CAMPAIGN ROOM</p><h2 id="campaignHeading">New Crawl</h2></div>
+          <span class="tag" id="floorTag">FLOOR 3</span>
+        </div>
+        <div class="play-grid">
+          <div class="column-stack">
+            <section class="window">
+              <div class="title-bar"><div class="title-bar-text">Session feed</div><div class="title-bar-controls"><button aria-label="Minimize" type="button"></button></div></div>
+              <div class="window-body feed-window">
+                <div class="feed-toolbar"><span id="postCount">0 posts</span><button id="clearPosts" type="button">Clear feed</button></div>
+                <div id="postFeed" class="post-feed" aria-live="polite"></div>
+                <form id="postForm" class="post-form">
+                  <label for="postAuthor">Posting as</label>
+                  <div class="post-compose-row">
+                    <input id="postAuthor" placeholder="Crawler or player name" maxlength="40" required>
+                    <select id="postType" aria-label="Post type"><option>In character</option><option>Out of character</option><option>GM narration</option><option>Roll result</option></select>
+                  </div>
+                  <label for="postText">Your post</label>
+                  <textarea id="postText" rows="4" maxlength="2000" placeholder="Describe what your crawler says or does…" required></textarea>
+                  <div class="form-footer"><span id="characterHint">Post your next move to the table.</span><button class="primary-button" type="submit">Post to session</button></div>
+                </form>
+              </div>
+            </section>
+            <section class="window roller-window">
+              <div class="title-bar"><div class="title-bar-text">Check roller</div></div>
+              <div class="window-body">
+                <form id="checkForm" class="check-form">
+                  <label for="checkName">Check / action</label>
+                  <input id="checkName" placeholder="e.g. Detect Trap, Longsword" maxlength="60">
+                  <div class="check-fields">
+                    <div><label for="checkDifficulty">Difficulty</label><input id="checkDifficulty" type="number" min="1" value="16"></div>
+                    <div><label for="checkStat">Stat modifier</label><input id="checkStat" type="number" min="-20" max="30" value="2"></div>
+                    <div><label for="checkRank">Skill rank</label><input id="checkRank" type="number" min="0" max="20" value="0"></div>
+                  </div>
+                  <div class="roller-options">
+                    <label class="field-row"><input id="advantage" type="checkbox"> Advantage</label>
+                    <label class="field-row"><input id="disadvantage" type="checkbox"> Disadvantage</label>
+                    <label class="field-row"><input id="spendFavor" type="checkbox"> Spend 1 AI Favor to reroll a non-natural-1</label>
+                   <label class="field-row"><input id="postRoll" type="checkbox"> Add roll result to session feed</label>
+                  </div>
+                  <div class="form-footer"><span id="favorAvailable">AI Favor: 1</span><button class="primary-button" type="submit">Roll d20</button></div>
+                </form>
+                <div id="rollResult" class="roll-result" role="status" aria-live="polite">Set a difficulty, then roll when the outcome matters.</div>
+              </div>
+            </section>
+          </div>
+          <aside class="column-stack">
+            <section class="window summary-window">
+              <div class="title-bar"><div class="title-bar-text">Crawler status</div><button type="button" class="title-minimize" data-goto="sheetView">Edit sheet</button></div>
+              <div class="window-body">
+                                 <div class="crawler-identity"><div id="avatar" class="avatar" aria-hidden="true">?</div><div><strong id="summaryName">New Crawler</strong><span id="summaryRaceClass">Human · Unselected</span></div></div>
+                <div class="status-line"><span>Level <b id="summaryLevel">1</b></span><span>Floor <b id="summaryFloor">3</b></span><span>AI Favor <b id="summaryFavor">1</b></span></div>
+                <label class="bar-label" for="healthBar">Health · <span id="healthText">100%</span></label>
+                <div id="healthBar" class="health-slots" aria-label="Health bar"></div>
+                <label class="bar-label" for="manaBar">Mana · <span id="manaText">0 / 0</span></label>
+                <div class="meter-track"><div id="manaBar" class="mana-fill"></div></div>
+                <div class="status-line lower-status"><span>Move <b id="summaryMove">20 ft</b></span><span>Evade <b id="summaryEvade">13</b></span><span>DR <b id="summaryDR">0</b></span></div>
+              </div>
+            </section>
+            <section class="window quick-tools">
+              <div class="title-bar"><div class="title-bar-text">Quick actions</div></div>
+              <div class="window-body quick-grid">
+                <button id="restButton" type="button">Short rest <small>2 hours</small></button>
+                <button id="longRestButton" type="button">Long rest <small>8 hours</small></button>
+                <button id="spendFavorButton" type="button">Spend AI Favor <small>extra non-Attack action</small></button>
+                <button id="healButton" type="button">Use Heal <small>2 HB · 2 Mana</small></button>
+              </div>
+              <p class="small-note">Rest and healing update the character sheet. Use the session feed to share the result.</p>
+            </section>
+            <section class="window table-info">
+              <div class="title-bar"><div class="title-bar-text">Posting etiquette</div></div>
+              <div class="window-body"><p>Post your crawler’s actions and dialogue. The GM narrates outcomes and calls for checks when failure has interesting consequences.</p><p class="small-note">Keep table boundaries in mind. Crawlers suffer; players should have fun.</p></div>
+            </section>
+          </aside>
+        </div>
+      </section>
+
+      <section id="sheetView" class="view">
+        <div class="page-heading"><div><p class="eyebrow">PLAYER RECORD</p><h2>Character sheet</h2></div><button id="resetCharacter" type="button">Reset sheet</button></div>
+        <form id="characterForm">
+          <section class="window">
+            <div class="title-bar"><div class="title-bar-text">Identity</div></div>
+            <div class="window-body sheet-grid identity-grid">
+              <div><label for="charName">Crawler name</label><input id="charName" data-char="name" required></div>
+              <div><label for="charRace">Race</label><input id="charRace" data-char="race"></div>
+              <div><label for="charClass">Class</label><input id="charClass" data-char="class"></div>
+              <div><label for="charPronouns">Gender / pronouns</label><input id="charPronouns" data-char="pronouns"></div>
+              <div><label for="charLevel">Level</label><input id="charLevel" data-char="level" type="number" min="1"></div>
+              <div><label for="charNumber">Crawler number</label><input id="charNumber" data-char="crawlerNumber"></div>
+              <div><label for="charFloor">Floor</label><input id="charFloor" data-char="floor" type="number" min="1"></div>
+              <div><label for="charPopularity">Popularity</label><input id="charPopularity" data-char="popularity" type="number" min="0"></div>
+            </div>
+          </section>
+          <section class="window">
+            <div class="title-bar"><div class="title-bar-text">Core stats</div></div>
+            <div class="window-body"><p class="small-note">Enter current Enhanced scores. Modifiers follow the rulebook’s Stat Mods table.</p>
+              <div class="stat-grid" id="statGrid"></div>
+              <div class="sheet-grid derived-grid">
+                <div><label for="charMove">Move (ft)</label><input id="charMove" data-char="move" type="number" min="0"></div>
+                <div><label for="charDR">Damage Resistance</label><input id="charDR" data-char="dr" type="number" min="0"></div>
+                <div><label for="charMana">Current Mana</label><input id="charMana" data-char="mana" type="number" min="0"></div>
+                <div><label for="charMaxMana">Maximum Mana</label><input id="charMaxMana" data-char="maxMana" type="number" min="0"></div>
+                <div><label for="charFavor">AI Favor</label><input id="charFavor" data-char="favor" type="number" min="0"></div>
+                <div><label for="charStatus">Buffs / Debuffs</label><input id="charStatus" data-char="status" placeholder="e.g. Poisoned, +2 Evade"></div>
+              </div>
+            </div>
+          </section>
+          <section class="window">
+            <div class="title-bar"><div class="title-bar-text">Skills</div><button id="addSkill" type="button">Add skill</button></div>
+            <div class="window-body skill-table-wrap"><table class="skill-table"><thead><tr><th>Skill / Spell</th><th>Stat</th><th>Rank</th><th>Notes</th><th></th></tr></thead><tbody id="skillRows"></tbody></table></div>
+          </section>
+          <section class="window">
+            <div class="title-bar"><div class="title-bar-text">Health, resources & inventory</div></div>
+            <div class="window-body sheet-grid">
+              <div><label for="charHealth">Health Bar slots remaining (0–10)</label><input id="charHealth" data-char="health" type="number" min="0" max="10"></div>
+              <div><label for="charStep">Step (ft)</label><input id="charStep" data-char="step" type="number" min="0"></div>
+              <div class="wide"><label for="charInventory">Inventory / Hotlist</label><textarea id="charInventory" data-char="inventory" rows="4" placeholder="One item per line"></textarea></div>
+              <div class="wide"><label for="charNotes">Past trauma, loose ends, regrets & notes</label><textarea id="charNotes" data-char="notes" rows="4"></textarea></div>
+            </div>
+          </section>
+        </form>
+      </section>
+
+      <section id="rulesView" class="view">
+        <div class="page-heading"><div><p class="eyebrow">REFERENCE DESK</p><h2>Rules index</h2></div><span class="tag">QUICK REFERENCE</span></div>
+        <section class="window rules-search-window">
+          <div class="title-bar"><div class="title-bar-text">Search the rules</div></div>
+          <div class="window-body"><label for="rulesSearch">Search by rule, keyword, or topic</label><input id="rulesSearch" class="full-width" type="search" placeholder="Try: difficulty, healing, advantage, combat…"><div id="rulesCount" class="small-note">Showing all rules</div></div>
+        </section>
+        <div id="rulesList" class="rules-list"></div>
+      </section>
+    </main>
+  </div>
+  <script src="script.js"></script>
+</body>
+</html>
