@@ -3,7 +3,12 @@
 
   const $ = (selector, root = document) => root.querySelector(selector);
   const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
-  const storageKey = 'dcc-play-by-post-v1';
+  const legacyStorageKey = 'dcc-play-by-post-v1';
+  const accountTokenKey = 'dcc-account-token-v1';
+  const accountCampaignKey = 'dcc-account-campaign-v1-';
+  const accountInfoKey = 'dcc-account-info-v1';
+  const accountPendingKey = 'dcc-account-pending-v1-';
+  let storageKey = legacyStorageKey;
   const statNames = ['Strength', 'Intelligence', 'Constitution', 'Dexterity', 'Charisma'];
   const statKeys = ['strength', 'intelligence', 'constitution', 'dexterity', 'charisma'];
   const rules = [
@@ -35,28 +40,264 @@
 
   const freshCharacter = () => ({
     name: 'New Crawler', race: 'Human', class: '', pronouns: '', level: 1,
-    crawlerNumber: '', floor: 3, popularity: 0,
+    crawlerNumber: '', floor: 3, popularity: 0, portrait: '', size: '',
     stats: { strength: 4, intelligence: 4, constitution: 4, dexterity: 4, charisma: 4 },
-    move: 20, dr: 0, mana: 0, maxMana: 4, favor: 1, status: '',
-    health: 10, step: 10, inventory: '', notes: '',
-    skills: [{ name: 'Unarmed Combat', stat: 'Strength', rank: 3, notes: 'Bludgeoning' }]
+    unenhancedStats: { strength: 4, intelligence: 4, constitution: 4, dexterity: 4, charisma: 4 },
+    move: 20, step: 10, armor: 0, drBuffs: 0, dr: 0, evadeBonus: 0, evadeBuffs: '',
+    mana: 0, maxMana: 4, favor: 1, status: '', health: 10,
+    inventory: '', inventoryItems: [], notes: '', pastTrauma: '', looseEnds: '', regrets: '',
+    skills: [{ name: 'Unarmed Combat', stat: 'Strength', rank: 3, checkType: 'Attack', notes: 'Bludgeoning', trained: true }],
+    attacks: [], externalBuffs: ['', '', ''], hotlist: Array(10).fill(''),
+    gear: { head: '', torso: '', arms: '', hands: '', legs: '', feet: '', accessories: '' },
+    racialAbilities: '', classAbilities: '', sponsors: ['', '', ''],
+    pet: {
+      name: '', health: 10, strength: 0, intelligence: 0, constitution: 0, dexterity: 0,
+      charisma: 0, level: 1, dr: 0, evade: 10, move: 20, size: '',
+      attacks: [{ name: '', details: '' }, { name: '', details: '' }], special: ''
+    },
+    mount: { name: '', health: 10, size: '', occupants: '', move: 20, dr: 0, accessories: '' },
+    importantKills: '', personalSpace: { tier: '', size: '', amenities: '' }, clubs: '', deity: ''
   });
   const freshState = () => ({ campaign: 'New Crawl', floor: 3, clock: '', character: freshCharacter(), posts: [] });
   let state = loadState();
+  let backendReady = false;
+  let staticHosting = false;
+  let browserStorageAvailable = true;
+  let hasUnsavedChanges = false;
+  let saveVersion = 0;
+  let saveTimer;
+  let saveQueue = Promise.resolve();
 
   function loadState() {
+    return loadStateFrom(storageKey);
+  }
+
+  function loadStateFrom(key) {
     try {
-      const saved = JSON.parse(localStorage.getItem(storageKey) || 'null');
-      if (!saved || typeof saved !== 'object') return freshState();
-      return { ...freshState(), ...saved, character: { ...freshCharacter(), ...(saved.character || {}), stats: { ...freshCharacter().stats, ...(saved.character?.stats || {}) }, skills: Array.isArray(saved.character?.skills) ? saved.character.skills : freshCharacter().skills }, posts: Array.isArray(saved.posts) ? saved.posts : [] };
+      const saved = JSON.parse(localStorage.getItem(key) || 'null');
+      return normalizeState(saved);
     } catch (_) { return freshState(); }
+  }
+
+  const isRecord = value => value !== null && typeof value === 'object' && !Array.isArray(value);
+  const recordOrEmpty = value => isRecord(value) ? value : {};
+
+  function normalizeState(saved) {
+    const base = freshState();
+    if (!isRecord(saved)) return base;
+    const savedCharacter = recordOrEmpty(saved.character);
+    const rowsOr = (value, fallback) => Array.isArray(value) ? value : fallback;
+    const character = {
+      ...base.character,
+      ...savedCharacter,
+      stats: { ...base.character.stats, ...recordOrEmpty(savedCharacter.stats) },
+      unenhancedStats: { ...base.character.unenhancedStats, ...recordOrEmpty(savedCharacter.unenhancedStats) },
+      skills: rowsOr(savedCharacter.skills, base.character.skills).map(skill => ({
+        name: '', stat: 'None', rank: 0, checkType: 'Utility', notes: '', trained: false,
+        ...recordOrEmpty(skill)
+      })),
+      attacks: rowsOr(savedCharacter.attacks, base.character.attacks).map(attack => ({
+        name: '', toHit: '', damage: '', effects: '', ...recordOrEmpty(attack)
+      })),
+      inventoryItems: (Array.isArray(savedCharacter.inventoryItems)
+        ? savedCharacter.inventoryItems
+        : String(savedCharacter.inventory || '').split('\n').filter(Boolean).map(item => ({ item, quantity: 1, notes: '' }))
+      ).map(item => ({ item: '', quantity: 1, notes: '', ...recordOrEmpty(item) })),
+      externalBuffs: Array.isArray(savedCharacter.externalBuffs)
+        ? [...savedCharacter.externalBuffs.map(value => typeof value === 'string' ? value : ''), '', '', ''].slice(0, 3)
+        : base.character.externalBuffs,
+      hotlist: Array.isArray(savedCharacter.hotlist)
+        ? [...savedCharacter.hotlist.map(value => typeof value === 'string' ? value : ''), ...Array(10).fill('')].slice(0, 10)
+        : base.character.hotlist,
+      gear: { ...base.character.gear, ...recordOrEmpty(savedCharacter.gear) },
+      sponsors: Array.isArray(savedCharacter.sponsors)
+        ? [...savedCharacter.sponsors.map(value => typeof value === 'string' ? value : ''), '', '', ''].slice(0, 3)
+        : base.character.sponsors,
+      pet: {
+        ...base.character.pet,
+        ...recordOrEmpty(savedCharacter.pet),
+        attacks: [
+          ...(Array.isArray(savedCharacter.pet?.attacks) ? savedCharacter.pet.attacks : []),
+          ...base.character.pet.attacks
+        ].slice(0, 2).map(attack => ({ name: '', details: '', ...recordOrEmpty(attack) }))
+      },
+      mount: { ...base.character.mount, ...recordOrEmpty(savedCharacter.mount) },
+      personalSpace: { ...base.character.personalSpace, ...recordOrEmpty(savedCharacter.personalSpace) }
+    };
+    if (savedCharacter.armor === undefined && savedCharacter.dr !== undefined) character.armor = savedCharacter.dr;
+    return {
+      ...base,
+      ...saved,
+      character,
+      posts: rowsOr(saved.posts, base.posts).map(post => ({
+        author: '', type: '', text: '', time: '', ...recordOrEmpty(post)
+      }))
+    };
   }
 
   function save() {
     try {
       localStorage.setItem(storageKey, JSON.stringify(state));
-      $('#saveStatus').textContent = 'Saved';
-    } catch (_) { $('#saveStatus').textContent = 'Save unavailable'; }
+      localStorage.setItem(`${accountPendingKey}${storageKey.slice(accountCampaignKey.length)}`, 'true');
+    } catch (_) {
+      browserStorageAvailable = false;
+    }
+    saveVersion++;
+    hasUnsavedChanges = true;
+    $('#saveStatus').textContent = !browserStorageAvailable
+      ? 'Browser storage unavailable'
+      : (backendReady ? 'Saving…' : (staticHosting ? 'Saved in this browser' : 'Saving locally…'));
+    clearTimeout(saveTimer);
+    saveTimer = setTimeout(persistState, 250);
+  }
+
+  function persistState() {
+    if (!backendReady || !hasUnsavedChanges) return;
+    const version = saveVersion;
+    const snapshot = JSON.stringify(state);
+    saveQueue = saveQueue.catch(() => {}).then(async () => {
+      const response = await fetch('/api/campaign', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${localStorage.getItem(accountTokenKey)}` },
+        body: snapshot
+      });
+      if (!response.ok) throw new Error(`Save failed: ${response.status}`);
+      await response.json();
+      if (version === saveVersion) {
+        hasUnsavedChanges = false;
+        try {
+          localStorage.removeItem(`${accountPendingKey}${storageKey.slice(accountCampaignKey.length)}`);
+        } catch (_) {
+          browserStorageAvailable = false;
+        }
+        $('#saveStatus').textContent = 'Saved to server';
+      }
+    }).catch(() => {
+      if (version === saveVersion) $('#saveStatus').textContent = 'Server save failed';
+    });
+  }
+
+  async function connectToBackend() {
+    if (staticHosting) {
+      backendReady = false;
+      $('#saveStatus').textContent = 'Saved in this browser · export for backup';
+      return;
+    }
+    const startingVersion = saveVersion;
+    try {
+      const response = await fetch('/api/campaign', {
+        headers: { Authorization: `Bearer ${localStorage.getItem(accountTokenKey)}` }
+      });
+      if (!response.ok) throw new Error(`Load failed: ${response.status}`);
+      const result = await response.json();
+      backendReady = true;
+      const accountId = storageKey.slice(accountCampaignKey.length);
+      const localChangesPending = localStorage.getItem(`${accountPendingKey}${accountId}`) === 'true';
+      if (result?.campaign && saveVersion === startingVersion && !localChangesPending) {
+        state = normalizeState(result.campaign);
+        fillForm();
+        $('#saveStatus').textContent = 'Connected';
+      } else {
+        hasUnsavedChanges = true;
+        persistState();
+      }
+    } catch (_) {
+      backendReady = false;
+      staticHosting = true;
+      $('#saveStatus').textContent = 'Server unavailable — saved in this browser';
+    }
+  }
+
+  function showAccountGate() {
+    $('#accountGate').hidden = false;
+    $('#siteHeader').hidden = true;
+    $('#siteApp').hidden = true;
+    $('#accountUsername').focus();
+  }
+
+  async function activateAccount(account, token, migrateLegacy = false) {
+    if (token) localStorage.setItem(accountTokenKey, token);
+    else localStorage.removeItem(accountTokenKey);
+    localStorage.setItem(accountInfoKey, JSON.stringify({ id: account.id, username: account.username }));
+    storageKey = `${accountCampaignKey}${account.id}`;
+    const savedAccountState = localStorage.getItem(storageKey);
+    if (savedAccountState) {
+      state = loadStateFrom(storageKey);
+    } else if (migrateLegacy && !localStorage.getItem('dcc-legacy-account-migrated')) {
+      localStorage.setItem(storageKey, JSON.stringify(state));
+      localStorage.setItem('dcc-legacy-account-migrated', 'true');
+    } else {
+      state = freshState();
+    }
+
+    backendReady = false;
+    hasUnsavedChanges = false;
+    saveVersion = 0;
+    $('#accountGate').hidden = true;
+    $('#siteHeader').hidden = false;
+    $('#siteApp').hidden = false;
+    $('#accountName').textContent = `@${account.username}`;
+    fillForm();
+    await connectToBackend();
+  }
+
+  async function startApplication() {
+    if (typeof location !== 'undefined' && location.hostname.endsWith('.github.io')) {
+      staticHosting = true;
+    }
+    const token = localStorage.getItem(accountTokenKey);
+    if (token && !staticHosting) {
+      try {
+        const response = await fetch('/api/account', {
+          headers: { Authorization: `Bearer ${token}` }
+        });
+        if (response.ok) {
+          await activateAccount(await response.json(), token);
+          return;
+        }
+        staticHosting = response.status === 404 || response.status === 405;
+        $('#accountStatus').textContent = 'Could not verify your account with the server. Your browser copy is still available.';
+      } catch (_) {
+        staticHosting = true;
+        $('#accountStatus').textContent = 'Could not reach the server. Your browser copy is still available.';
+      }
+      try {
+        const account = JSON.parse(localStorage.getItem(accountInfoKey) || 'null');
+        if (account && Number.isInteger(account.id) && typeof account.username === 'string') {
+          await activateAccount(account, token);
+          $('#saveStatus').textContent = 'Offline — browser copy loaded';
+          return;
+        }
+      } catch (_) {
+        $('#accountStatus').textContent = 'Saved account information is unavailable. Create an account to continue.';
+      }
+    }
+    if (!token || staticHosting) {
+      try {
+        const account = JSON.parse(localStorage.getItem(accountInfoKey) || 'null');
+        if (account && Number.isInteger(account.id) && typeof account.username === 'string') {
+          await activateAccount(account, token);
+          $('#saveStatus').textContent = 'Saved in this browser · export for backup';
+          return;
+        }
+        if (typeof account?.id === 'string' && account.id.startsWith('local-') && typeof account.username === 'string') {
+          staticHosting = true;
+          await activateAccount(account, null);
+          $('#saveStatus').textContent = 'Saved in this browser · export for backup';
+          return;
+        }
+      } catch (_) {
+        $('#accountStatus').textContent = 'Saved account information is unavailable. Create an account to continue.';
+      }
+    }
+    showAccountGate();
+  }
+
+  async function activateLocalAccount(username) {
+    staticHosting = true;
+    const accountId = `local-${encodeURIComponent(username.toLowerCase())}`;
+    await activateAccount({ id: accountId, username }, null, true);
+    $('#saveStatus').textContent = 'Saved in this browser · export for backup';
   }
 
   function escapeHTML(value) {
@@ -78,7 +319,10 @@
   }
 
   function renderStats() {
-    $('#statGrid').innerHTML = statNames.map((name, i) => `<label class="stat-card"><strong>${name}</strong><input type="number" min="0" data-stat="${statKeys[i]}" value="${Number(state.character.stats[statKeys[i]]) || 0}"><span class="stat-mod">Modifier: +${modifier(state.character.stats[statKeys[i]])}</span></label>`).join('');
+    $('#statGrid').innerHTML = statNames.map((name, i) => {
+      const key = statKeys[i];
+      return `<div class="stat-card"><strong>${name}</strong><label>Enhanced<input type="number" min="0" data-stat="${key}" value="${Number(state.character.stats[key]) || 0}"></label><label>Unenhanced<input type="number" min="0" data-unenhanced-stat="${key}" value="${Number(state.character.unenhancedStats[key]) || 0}"></label><span class="stat-mod">Modifier: +${modifier(state.character.stats[key])}</span></div>`;
+    }).join('');
   }
 
   function fillForm() {
@@ -89,8 +333,21 @@
       const value = state.character[input.dataset.char];
       if (value !== undefined) input.value = value;
     });
+    $$('[data-group]').forEach(input => {
+      const value = state.character[input.dataset.group]?.[input.dataset.field];
+      if (value !== undefined) input.value = value;
+    });
+    $$('[data-array]').forEach(input => {
+      input.value = state.character[input.dataset.array]?.[Number(input.dataset.index)] || '';
+    });
     renderStats();
     renderSkills();
+    renderAttacks();
+    renderInventory();
+    renderHotlist();
+    renderExternalBuffs();
+    renderHealthTracks();
+    renderPetAttacks();
     renderPosts();
     updateSummary();
   }
@@ -106,20 +363,63 @@
     $('#summaryFloor').textContent = floor;
     $('#summaryFavor').textContent = c.favor || 0;
     $('#summaryMove').textContent = `${c.move || 0} ft`;
-    $('#summaryEvade').textContent = 10 + modifier(c.stats.dexterity) + floor;
-    $('#summaryDR').textContent = c.dr || 0;
+    const evade = 10 + modifier(c.stats.dexterity) + floor + (Number(c.evadeBonus) || 0);
+    const damageResistance = (Number(c.armor) || 0) + (Number(c.drBuffs) || 0);
+    $('#summaryEvade').textContent = evade;
+    $('#summaryDR').textContent = damageResistance;
+    $('#evadeTotal').textContent = evade;
+    $('#drTotal').textContent = damageResistance;
     const health = Math.max(0, Math.min(10, Number(c.health) || 0));
     $('#healthBar').innerHTML = Array.from({ length: 10 }, (_, i) => `<span class="health-slot${i >= health ? ' lost' : ''}" aria-label="${i < health ? 'Remaining' : 'Lost'} slot ${i + 1}"></span>`).join('');
+    $('#healthText').textContent = `${health * 10}%`;
     const maxMana = Math.max(0, Number(c.maxMana) || 0);
     $('#manaText').textContent = `${Math.min(Number(c.mana) || 0, maxMana)} / ${maxMana}`;
     $('#manaBar').style.width = `${maxMana ? Math.min(100, (Number(c.mana) || 0) / maxMana * 100) : 0}%`;
     $('#favorAvailable').textContent = `AI Favor: ${Number(c.favor) || 0}`;
     $('#avatar').textContent = (c.name || '?').trim().slice(0, 1).toUpperCase();
     $('#characterHint').textContent = c.name ? `Posting as ${c.name}.` : 'Post your next move to the table.';
+    const portrait = $('#portraitPreview');
+    if (c.portrait) {
+      portrait.src = c.portrait;
+      portrait.hidden = false;
+    } else {
+      portrait.removeAttribute('src');
+      portrait.hidden = true;
+    }
   }
 
   function renderSkills() {
-    $('#skillRows').innerHTML = state.character.skills.map((skill, index) => `<tr><td><input aria-label="Skill name" data-skill="name" data-index="${index}" value="${escapeHTML(skill.name)}"></td><td><select aria-label="Skill stat" data-skill="stat" data-index="${index}">${['Strength','Intelligence','Constitution','Dexterity','Charisma','None'].map(s => `<option${skill.stat === s ? ' selected' : ''}>${s}</option>`).join('')}</select></td><td><input aria-label="Skill rank" data-skill="rank" data-index="${index}" type="number" min="0" max="20" value="${Number(skill.rank) || 0}"></td><td><input aria-label="Skill notes" data-skill="notes" data-index="${index}" value="${escapeHTML(skill.notes)}"></td><td><button class="delete-skill" type="button" data-remove-skill="${index}" aria-label="Remove skill">×</button></td></tr>`).join('');
+    $('#skillRows').innerHTML = state.character.skills.map((skill, index) => `<tr><td><input aria-label="Skill name" data-skill="name" data-index="${index}" value="${escapeHTML(skill.name)}"></td><td><input aria-label="Skill rank" data-skill="rank" data-index="${index}" type="number" min="0" max="20" value="${Number(skill.rank) || 0}"></td><td><select aria-label="Skill stat and modifier" data-skill="stat" data-index="${index}">${['Strength','Intelligence','Constitution','Dexterity','Charisma','None'].map(s => `<option${skill.stat === s ? ' selected' : ''}>${s}</option>`).join('')}</select></td><td><select aria-label="Skill check type" data-skill="checkType" data-index="${index}">${['Attack','Utility','Passive','Spell'].map(s => `<option${skill.checkType === s ? ' selected' : ''}>${s}</option>`).join('')}</select></td><td><input aria-label="Skill notes and upgrades" data-skill="notes" data-index="${index}" value="${escapeHTML(skill.notes)}"></td><td><input aria-label="Trained" data-skill="trained" data-index="${index}" type="checkbox"${skill.trained ? ' checked' : ''}></td><td><button class="delete-skill" type="button" data-remove-skill="${index}" aria-label="Remove skill">×</button></td></tr>`).join('');
+  }
+
+  function renderAttacks() {
+    $('#attackRows').innerHTML = state.character.attacks.map((attack, index) => `<tr><td><input aria-label="Attack name" data-row="attacks" data-index="${index}" data-field="name" value="${escapeHTML(attack.name)}"></td><td><input aria-label="Attack to hit" data-row="attacks" data-index="${index}" data-field="toHit" value="${escapeHTML(attack.toHit)}"></td><td><input aria-label="Attack damage" data-row="attacks" data-index="${index}" data-field="damage" value="${escapeHTML(attack.damage)}"></td><td><input aria-label="Attack effects" data-row="attacks" data-index="${index}" data-field="effects" value="${escapeHTML(attack.effects)}"></td><td><button type="button" data-remove-row="attacks" data-index="${index}" aria-label="Remove attack">×</button></td></tr>`).join('');
+  }
+
+  function renderInventory() {
+    $('#inventoryRows').innerHTML = state.character.inventoryItems.map((item, index) => `<tr><td><input aria-label="Inventory item" data-row="inventoryItems" data-index="${index}" data-field="item" value="${escapeHTML(item.item)}"></td><td><input aria-label="Inventory quantity" data-row="inventoryItems" data-index="${index}" data-field="quantity" type="number" min="0" value="${Number(item.quantity) || 0}"></td><td><input aria-label="Inventory notes" data-row="inventoryItems" data-index="${index}" data-field="notes" value="${escapeHTML(item.notes)}"></td><td><button type="button" data-remove-row="inventoryItems" data-index="${index}" aria-label="Remove item">×</button></td></tr>`).join('');
+  }
+
+  function renderHotlist() {
+    $('#hotlistFields').innerHTML = state.character.hotlist.map((item, index) => `<label>${index + 1}<input aria-label="Hotlist slot ${index + 1}" data-array="hotlist" data-index="${index}" value="${escapeHTML(item)}"></label>`).join('');
+  }
+
+  function renderExternalBuffs() {
+    $('#externalBuffFields').innerHTML = state.character.externalBuffs.map((buff, index) => `<div><label for="externalBuff${index + 1}">${index + 1}</label><input id="externalBuff${index + 1}" data-array="externalBuffs" data-index="${index}" value="${escapeHTML(buff)}"></div>`).join('');
+  }
+
+  function renderHealthTrack(containerId, groupName) {
+    const current = Math.max(0, Math.min(10, Number(state.character[groupName].health) || 0));
+    $(containerId).innerHTML = Array.from({ length: 10 }, (_, i) => `<button type="button" class="percent-slot${i < current ? ' filled' : ''}" data-health-track="${groupName}" data-health-value="${i + 1}" aria-pressed="${i < current}">${(i + 1) * 10}%</button>`).join('');
+  }
+
+  function renderHealthTracks() {
+    renderHealthTrack('#petHealthTrack', 'pet');
+    renderHealthTrack('#mountHealthTrack', 'mount');
+  }
+
+  function renderPetAttacks() {
+    $('#petAttacks').innerHTML = state.character.pet.attacks.map((attack, index) => `<div><label for="petAttack${index + 1}">Attack ${index + 1}</label><input id="petAttack${index + 1}" data-pet-attack="${index}" data-field="name" value="${escapeHTML(attack.name)}"><label for="petAttackDetails${index + 1}">Details</label><input id="petAttackDetails${index + 1}" data-pet-attack="${index}" data-field="details" value="${escapeHTML(attack.details)}"></div>`).join('');
   }
 
   function renderPosts() {
@@ -198,8 +498,7 @@
       try {
         const imported = JSON.parse(reader.result);
         if (!imported || typeof imported !== 'object') throw new Error('Invalid file');
-        const base = freshState();
-        state = { ...base, ...imported, character: { ...base.character, ...(imported.character || {}), stats: { ...base.character.stats, ...(imported.character?.stats || {}) }, skills: Array.isArray(imported.character?.skills) ? imported.character.skills : base.character.skills }, posts: Array.isArray(imported.posts) ? imported.posts : [] };
+        state = normalizeState(imported);
         save(); fillForm(); $('#saveStatus').textContent = 'Imported';
       } catch (_) { $('#saveStatus').textContent = 'Import failed'; }
       $('#importFile').value = '';
@@ -221,21 +520,120 @@
     if (removeSkill) { state.character.skills.splice(Number(removeSkill.dataset.removeSkill), 1); save(); renderSkills(); }
     const removePost = event.target.closest('[data-remove-post]');
     if (removePost) { state.posts.splice(Number(removePost.dataset.removePost), 1); save(); renderPosts(); }
+    const addRow = event.target.closest('[data-add-row]');
+    if (addRow) {
+      const defaults = {
+        attacks: { name: '', toHit: '', damage: '', effects: '' },
+        inventoryItems: { item: '', quantity: 1, notes: '' }
+      };
+      state.character[addRow.dataset.addRow].push(defaults[addRow.dataset.addRow]);
+      save();
+      if (addRow.dataset.addRow === 'attacks') renderAttacks();
+      else renderInventory();
+    }
+    const removeRow = event.target.closest('[data-remove-row]');
+    if (removeRow) {
+      state.character[removeRow.dataset.removeRow].splice(Number(removeRow.dataset.index), 1);
+      save();
+      if (removeRow.dataset.removeRow === 'attacks') renderAttacks();
+      else renderInventory();
+    }
+    const healthTrack = event.target.closest('[data-health-track]');
+    if (healthTrack) {
+      const target = Number(healthTrack.dataset.healthValue);
+      const current = Number(state.character[healthTrack.dataset.healthTrack].health) || 0;
+      state.character[healthTrack.dataset.healthTrack].health = current >= target ? target - 1 : target;
+      save();
+      renderHealthTracks();
+    }
   });
 
   $('#characterForm').addEventListener('input', event => {
     const el = event.target;
     if (el.dataset.char) state.character[el.dataset.char] = el.type === 'number' ? Number(el.value) : el.value;
     if (el.dataset.stat) state.character.stats[el.dataset.stat] = Number(el.value) || 0;
-    if (el.dataset.skill) state.character.skills[Number(el.dataset.index)][el.dataset.skill] = el.type === 'number' ? Number(el.value) : el.value;
+    if (el.dataset.unenhancedStat) state.character.unenhancedStats[el.dataset.unenhancedStat] = Number(el.value) || 0;
+    if (el.dataset.group) {
+      if (el.dataset.group === 'gear' && el.dataset.field === 'accessories') {
+        const accessories = el.value.split('\n').filter(item => item.trim());
+        el.setCustomValidity(accessories.length > 10 ? 'Maximum 10 accessories, one per line.' : '');
+        if (accessories.length > 10) {
+          el.reportValidity();
+          return;
+        }
+      }
+      const value = el.type === 'number' ? Number(el.value) : el.value;
+      state.character[el.dataset.group][el.dataset.field] = value;
+    }
+    if (el.dataset.array) state.character[el.dataset.array][Number(el.dataset.index)] = el.value;
+    if (el.dataset.skill) {
+      state.character.skills[Number(el.dataset.index)][el.dataset.skill] = el.type === 'checkbox'
+        ? el.checked
+        : (el.type === 'number' ? Number(el.value) : el.value);
+    }
+    if (el.dataset.row) {
+      const row = state.character[el.dataset.row][Number(el.dataset.index)];
+      row[el.dataset.field] = el.type === 'number' ? Number(el.value) : el.value;
+    }
+    if (el.dataset.petAttack !== undefined) {
+      state.character.pet.attacks[Number(el.dataset.petAttack)][el.dataset.field] = el.value;
+    }
     save(); updateSummary();
-    if (el.dataset.stat) renderStats();
+    if (el.dataset.stat || el.dataset.unenhancedStat) {
+      const key = el.dataset.stat || el.dataset.unenhancedStat;
+      const index = statKeys.indexOf(key);
+      $('.stat-mod', $$('.stat-card')[index]).textContent = `Modifier: +${modifier(state.character.stats[key])}`;
+    }
   });
 
   $('#campaignName').addEventListener('input', () => { state.campaign = $('#campaignName').value; save(); updateSummary(); });
   $('#sessionFloor').addEventListener('change', () => { state.floor = Number($('#sessionFloor').value); state.character.floor = state.floor; save(); updateSummary(); });
   $('#floorClock').addEventListener('input', () => { state.clock = $('#floorClock').value; save(); });
-  $('#addSkill').addEventListener('click', () => { state.character.skills.push({ name: '', stat: 'None', rank: 1, notes: '' }); save(); renderSkills(); });
+  $('#addSkill').addEventListener('click', () => { state.character.skills.push({ name: '', stat: 'None', rank: 1, checkType: 'Utility', notes: '', trained: false }); save(); renderSkills(); });
+  $('#addAttack').addEventListener('click', () => {
+    state.character.attacks.push({ name: '', toHit: '', damage: '', effects: '' });
+    save(); renderAttacks();
+  });
+  $('#addInventoryItem').addEventListener('click', () => {
+    state.character.inventoryItems.push({ item: '', quantity: 1, notes: '' });
+    save(); renderInventory();
+  });
+  $('#accountForm').addEventListener('submit', async event => {
+    event.preventDefault();
+    const username = $('#accountUsername').value.trim();
+    $('#accountStatus').textContent = 'Creating your account…';
+    if (staticHosting) {
+      try {
+        await activateLocalAccount(username);
+      } catch (_) {
+        $('#accountStatus').textContent = 'Account could not be saved in this browser. Enable browser storage and try again.';
+      }
+      return;
+    }
+    try {
+      const response = await fetch('/api/account', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username })
+      });
+      if (response.status === 404 || response.status === 405) {
+        await activateLocalAccount(username);
+        return;
+      }
+      const result = await response.json();
+      if (!response.ok) {
+        $('#accountStatus').textContent = result.error || 'Account creation failed.';
+        return;
+      }
+      await activateAccount(result, result.token, result.id === 1);
+    } catch (_) {
+      try {
+        await activateLocalAccount(username);
+      } catch (_) {
+        $('#accountStatus').textContent = 'Account could not be saved in this browser. Enable browser storage and try again.';
+      }
+    }
+  });
   $('#postForm').addEventListener('submit', event => {
     event.preventDefault();
     const author = $('#postAuthor').value.trim() || state.character.name || 'Crawler';
@@ -254,5 +652,5 @@
   $('#importFile').addEventListener('change', event => importCampaign(event.target.files[0]));
 
   renderRules();
-  fillForm();
+  startApplication();
 })();

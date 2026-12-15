@@ -5,11 +5,25 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#008080">
   <title>Dungeon Crawler Carl — Play by Post</title>
-  <link rel="stylesheet" href="https://unpkg.com/98.css">
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
-  <header class="topbar">
+  <section id="accountGate" class="window account-gate" aria-labelledby="accountHeading">
+    <div class="title-bar"><div id="accountHeading" class="title-bar-text">Crawler account</div></div>
+    <div class="window-body">
+      <h1>Choose a username</h1>
+      <p>No password is required. On static hosting, this browser profile remembers your username and campaign; the username is not account authentication.</p>
+      <form id="accountForm">
+        <label for="accountUsername">Username (3–24 letters, numbers, _ or -)</label>
+        <input id="accountUsername" name="username" minlength="3" maxlength="24" pattern="[A-Za-z0-9_-]{3,24}" autocomplete="username" required>
+        <button class="primary-button" type="submit">Create account</button>
+      </form>
+      <p id="accountStatus" role="status" aria-live="polite">Your username must be unique. Accounts are remembered only in this browser.</p>
+    </div>
+  </section>
+
+  <header id="siteHeader" class="topbar" hidden>
     <div class="brand-mark" aria-hidden="true">DCC</div>
     <div>
       <h1>Dungeon Crawler Carl</h1>
@@ -19,10 +33,11 @@
       <button id="exportButton" type="button">Export campaign</button>
       <label class="button-like" for="importFile">Import campaign</label>
       <input id="importFile" type="file" accept="application/json,.json" hidden>
+      <span id="accountName"></span>
     </div>
   </header>
 
-  <div class="app-shell">
+  <div id="siteApp" class="app-shell" hidden>
     <aside class="window sidebar" aria-label="Main navigation">
       <div class="title-bar"><div class="title-bar-text">Crawler Console</div></div>
       <div class="window-body">
@@ -45,7 +60,7 @@
         </select>
         <label for="floorClock">Time to collapse</label>
         <input id="floorClock" class="full-width" placeholder="e.g. 5 days, 12 hours" maxlength="40">
-        <div class="side-note">Campaign and character changes save automatically in this browser.</div>
+        <div class="side-note">Campaign and character changes save automatically to your account.</div>
       </div>
     </aside>
 
@@ -142,33 +157,130 @@
               <div><label for="charNumber">Crawler number</label><input id="charNumber" data-char="crawlerNumber"></div>
               <div><label for="charFloor">Floor</label><input id="charFloor" data-char="floor" type="number" min="1"></div>
               <div><label for="charPopularity">Popularity</label><input id="charPopularity" data-char="popularity" type="number" min="0"></div>
+              <div><label for="charSize">Size</label><input id="charSize" data-char="size"></div>
+              <div class="wide"><label for="charPortrait">Portrait image URL</label><input id="charPortrait" data-char="portrait" type="url" placeholder="https://…"></div>
+              <div class="wide"><img id="portraitPreview" class="portrait-preview" alt="Character portrait preview" hidden></div>
             </div>
           </section>
           <section class="window">
             <div class="title-bar"><div class="title-bar-text">Core stats</div></div>
-            <div class="window-body"><p class="small-note">Enter current Enhanced scores. Modifiers follow the rulebook’s Stat Mods table.</p>
+            <div class="window-body"><p class="small-note">Record Enhanced and Unenhanced scores. Modifiers use the Enhanced score.</p>
               <div class="stat-grid" id="statGrid"></div>
               <div class="sheet-grid derived-grid">
                 <div><label for="charMove">Move (ft)</label><input id="charMove" data-char="move" type="number" min="0"></div>
-                <div><label for="charDR">Damage Resistance</label><input id="charDR" data-char="dr" type="number" min="0"></div>
+                <div><label for="charStep">Step (ft)</label><input id="charStep" data-char="step" type="number" min="0"></div>
+                <div><label for="charArmor">Armor</label><input id="charArmor" data-char="armor" type="number" min="0"></div>
+                <div><label for="charDRBuffs">Damage resistance buffs</label><input id="charDRBuffs" data-char="drBuffs" type="number"></div>
+                <div><label for="drTotal">DR Total</label><output id="drTotal">0</output></div>
+                <div><label for="charEvadeBonus">Evade bonus</label><input id="charEvadeBonus" data-char="evadeBonus" type="number"></div>
+                <div><label for="charEvadeBuffs">Evade buffs</label><input id="charEvadeBuffs" data-char="evadeBuffs"></div>
+                <div><label for="evadeTotal">Evade Total</label><output id="evadeTotal">13</output></div>
                 <div><label for="charMana">Current Mana</label><input id="charMana" data-char="mana" type="number" min="0"></div>
                 <div><label for="charMaxMana">Maximum Mana</label><input id="charMaxMana" data-char="maxMana" type="number" min="0"></div>
                 <div><label for="charFavor">AI Favor</label><input id="charFavor" data-char="favor" type="number" min="0"></div>
-                <div><label for="charStatus">Buffs / Debuffs</label><input id="charStatus" data-char="status" placeholder="e.g. Poisoned, +2 Evade"></div>
+                <div><label for="charStatus">Debuffs</label><input id="charStatus" data-char="status" placeholder="Current debuffs"></div>
               </div>
             </div>
           </section>
           <section class="window">
             <div class="title-bar"><div class="title-bar-text">Skills</div><button id="addSkill" type="button">Add skill</button></div>
-            <div class="window-body skill-table-wrap"><table class="skill-table"><thead><tr><th>Skill / Spell</th><th>Stat</th><th>Rank</th><th>Notes</th><th></th></tr></thead><tbody id="skillRows"></tbody></table></div>
+            <div class="window-body skill-table-wrap"><table class="skill-table"><thead><tr><th>Name</th><th>Rank</th><th>Stat &amp; Mod</th><th>Check Type</th><th>Notes &amp; Upgrades</th><th>✓</th><th></th></tr></thead><tbody id="skillRows"></tbody></table></div>
           </section>
           <section class="window">
-            <div class="title-bar"><div class="title-bar-text">Health, resources & inventory</div></div>
+            <div class="title-bar"><div class="title-bar-text">Attacks</div><button id="addAttack" type="button">Add attack</button></div>
+            <div class="window-body skill-table-wrap"><table class="skill-table"><thead><tr><th>Name</th><th>To Hit · Rank + Stat Mod</th><th>Damage · Dice + Stat Mod</th><th>Effects</th><th></th></tr></thead><tbody id="attackRows"></tbody></table></div>
+          </section>
+          <section class="window">
+            <div class="title-bar"><div class="title-bar-text">Health, external buffs &amp; resources</div></div>
             <div class="window-body sheet-grid">
               <div><label for="charHealth">Health Bar slots remaining (0–10)</label><input id="charHealth" data-char="health" type="number" min="0" max="10"></div>
-              <div><label for="charStep">Step (ft)</label><input id="charStep" data-char="step" type="number" min="0"></div>
-              <div class="wide"><label for="charInventory">Inventory / Hotlist</label><textarea id="charInventory" data-char="inventory" rows="4" placeholder="One item per line"></textarea></div>
-              <div class="wide"><label for="charNotes">Past trauma, loose ends, regrets & notes</label><textarea id="charNotes" data-char="notes" rows="4"></textarea></div>
+              <div class="wide"><label>External buffs (maximum 3)</label><div id="externalBuffFields" class="sheet-grid"></div></div>
+            </div>
+          </section>
+          <section class="window">
+            <div class="title-bar"><div class="title-bar-text">Hotlist</div></div>
+            <div class="window-body"><div id="hotlistFields" class="hotlist-grid"></div></div>
+          </section>
+          <section class="window">
+            <div class="title-bar"><div class="title-bar-text">Gear slots / tattoos / patches</div></div>
+            <div class="window-body sheet-grid">
+              <div><label for="gearHead">Head</label><input id="gearHead" data-group="gear" data-field="head"></div>
+              <div><label for="gearTorso">Torso</label><input id="gearTorso" data-group="gear" data-field="torso"></div>
+              <div><label for="gearArms">Arms</label><input id="gearArms" data-group="gear" data-field="arms"></div>
+              <div><label for="gearHands">Hands / Holding</label><input id="gearHands" data-group="gear" data-field="hands"></div>
+              <div><label for="gearLegs">Legs</label><input id="gearLegs" data-group="gear" data-field="legs"></div>
+              <div><label for="gearFeet">Feet</label><input id="gearFeet" data-group="gear" data-field="feet"></div>
+              <div class="wide"><label for="gearAccessories">Accessories (maximum 10, one per line)</label><textarea id="gearAccessories" data-group="gear" data-field="accessories" rows="3"></textarea></div>
+            </div>
+          </section>
+          <section class="window">
+            <div class="title-bar"><div class="title-bar-text">Inventory</div><button id="addInventoryItem" type="button">Add item</button></div>
+            <div class="window-body skill-table-wrap"><table class="skill-table"><thead><tr><th>Item</th><th>Quantity</th><th>Notes</th><th></th></tr></thead><tbody id="inventoryRows"></tbody></table></div>
+          </section>
+          <section class="window">
+            <div class="title-bar"><div class="title-bar-text">Racial &amp; class abilities</div></div>
+            <div class="window-body sheet-grid">
+              <div><label for="racialAbilities">Racial abilities</label><textarea id="racialAbilities" data-char="racialAbilities" rows="6"></textarea></div>
+              <div><label for="classAbilities">Class abilities</label><textarea id="classAbilities" data-char="classAbilities" rows="6"></textarea></div>
+            </div>
+          </section>
+          <section class="window">
+            <div class="title-bar"><div class="title-bar-text">Sponsor</div></div>
+            <div class="window-body sheet-grid">
+              <div><label for="sponsorOne">Sponsor 1</label><textarea id="sponsorOne" data-array="sponsors" data-index="0" rows="4"></textarea></div>
+              <div><label for="sponsorTwo">Sponsor 2</label><textarea id="sponsorTwo" data-array="sponsors" data-index="1" rows="4"></textarea></div>
+              <div><label for="sponsorThree">Sponsor 3</label><textarea id="sponsorThree" data-array="sponsors" data-index="2" rows="4"></textarea></div>
+            </div>
+          </section>
+          <section class="window">
+            <div class="title-bar"><div class="title-bar-text">Pet</div></div>
+            <div class="window-body">
+              <div class="sheet-grid">
+                <div><label for="petName">Name</label><input id="petName" data-group="pet" data-field="name"></div>
+                <div><label for="petLevel">Level</label><input id="petLevel" data-group="pet" data-field="level" type="number" min="1"></div>
+                <div><label for="petStrength">Strength</label><input id="petStrength" data-group="pet" data-field="strength" type="number"></div>
+                <div><label for="petIntelligence">Intelligence</label><input id="petIntelligence" data-group="pet" data-field="intelligence" type="number"></div>
+                <div><label for="petConstitution">Constitution</label><input id="petConstitution" data-group="pet" data-field="constitution" type="number"></div>
+                <div><label for="petDexterity">Dexterity</label><input id="petDexterity" data-group="pet" data-field="dexterity" type="number"></div>
+                <div><label for="petCharisma">Charisma</label><input id="petCharisma" data-group="pet" data-field="charisma" type="number"></div>
+                <div><label for="petDR">DR</label><input id="petDR" data-group="pet" data-field="dr" type="number"></div>
+                <div><label for="petEvade">Evade</label><input id="petEvade" data-group="pet" data-field="evade" type="number"></div>
+                <div><label for="petMove">Move</label><input id="petMove" data-group="pet" data-field="move" type="number"></div>
+                <div><label for="petSize">Size</label><input id="petSize" data-group="pet" data-field="size"></div>
+                <div class="wide"><label for="petSpecial">Special</label><textarea id="petSpecial" data-group="pet" data-field="special" rows="3"></textarea></div>
+              </div>
+              <label>Pet health</label><div id="petHealthTrack" class="percent-track"></div>
+              <h3>Pet attacks</h3>
+              <div id="petAttacks" class="sheet-grid"></div>
+            </div>
+          </section>
+          <section class="window">
+            <div class="title-bar"><div class="title-bar-text">Mount / vehicle</div></div>
+            <div class="window-body">
+              <div class="sheet-grid">
+                <div><label for="mountName">Name</label><input id="mountName" data-group="mount" data-field="name"></div>
+                <div><label for="mountSize">Size</label><input id="mountSize" data-group="mount" data-field="size"></div>
+                <div><label for="mountOccupants">Occupants</label><input id="mountOccupants" data-group="mount" data-field="occupants"></div>
+                <div><label for="mountMove">Move</label><input id="mountMove" data-group="mount" data-field="move" type="number"></div>
+                <div><label for="mountDR">DR</label><input id="mountDR" data-group="mount" data-field="dr" type="number"></div>
+                <div class="wide"><label for="mountAccessories">Accessories</label><textarea id="mountAccessories" data-group="mount" data-field="accessories" rows="3"></textarea></div>
+              </div>
+              <label>Mount / vehicle health</label><div id="mountHealthTrack" class="percent-track"></div>
+            </div>
+          </section>
+          <section class="window">
+            <div class="title-bar"><div class="title-bar-text">Crawler story &amp; affiliations</div></div>
+            <div class="window-body sheet-grid">
+              <div><label for="importantKills">Important things I’ve killed</label><textarea id="importantKills" data-char="importantKills" rows="5"></textarea></div>
+              <div><label for="clubs">Clubs, societies, guilds, etc.</label><textarea id="clubs" data-char="clubs" rows="5"></textarea></div>
+              <div><label for="deity">Deity</label><textarea id="deity" data-char="deity" rows="5"></textarea></div>
+              <div><label for="charPastTrauma">Past trauma</label><textarea id="charPastTrauma" data-char="pastTrauma" rows="4"></textarea></div>
+              <div><label for="charLooseEnds">Loose ends</label><textarea id="charLooseEnds" data-char="looseEnds" rows="4"></textarea></div>
+              <div><label for="charRegrets">Regrets</label><textarea id="charRegrets" data-char="regrets" rows="4"></textarea></div>
+              <div><label for="charNotes">Notes</label><textarea id="charNotes" data-char="notes" rows="4"></textarea></div>
+              <div><label for="spaceTier">Personal space tier</label><input id="spaceTier" data-group="personalSpace" data-field="tier"></div>
+              <div><label for="spaceSize">Personal space size</label><input id="spaceSize" data-group="personalSpace" data-field="size"></div>
+              <div class="wide"><label for="spaceAmenities">Personal space amenities</label><textarea id="spaceAmenities" data-group="personalSpace" data-field="amenities" rows="3"></textarea></div>
             </div>
           </section>
         </form>
